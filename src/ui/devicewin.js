@@ -380,7 +380,7 @@ class DeviceWindow {
 }
 
 /** Creates an element. `children` is a string (set as text) or a list of nodes and strings; falsy items are skipped. */
-function el(tag, props = {}, children = []) {
+export function el(tag, props = {}, children = []) {
   const n = Object.assign(document.createElement(tag), props);
   for (const c of [].concat(children)) if (c || c === '') n.append(c);
   return n;

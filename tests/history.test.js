@@ -39,8 +39,13 @@ test('undoing every kind of edit gives back the same saved file, and redo repeat
   step(() => h.connect(sw.ports[0], r.ports[2]));
   step(() => { const from = { x: pc1.x, y: pc1.y }; pc1.x = 300; h.recordMove(pc1, from); });
   step(() => h.removeLink(pc0.ports[0].link));
+  assert.equal(pc0.ports[0].link, null);
+  assert.equal(net.links.size, 2);
   step(() => h.removeDevice(r)); // in the middle of the device list, with two cables left
+  assert.ok(!net.devices.has(r.id));
+  assert.equal(net.links.size, 0);
   step(() => h.removeDevice(pc0));
+  assert.ok(!net.devices.has(pc0.id));
   for (let pass = 0; pass < 2; pass++) {
     for (let i = states.length - 2; i >= 0; i--) { h.undo(); assert.equal(snapshot(net), states[i], `undo to state ${i}`); }
     assert.equal(h.undo(), null);

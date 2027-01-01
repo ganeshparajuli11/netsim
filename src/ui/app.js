@@ -10,7 +10,7 @@ import { formatMac, maskToPrefix } from '../engine/util.js';
 import { describeLsa } from '../engine/ospf.js';
 import { ipLength } from '../engine/l3.js';
 import { Canvas, shortPort, firstIp } from './canvas.js';
-import { WindowManager } from './devicewin.js';
+import { WindowManager, el } from './devicewin.js';
 import { iconSvg, PROTO_COLORS } from './icons.js';
 import { LABS } from './labs.js';
 
@@ -98,6 +98,7 @@ class App {
   }
 
   newNetwork(net = new Network(), lab = null) {
+    this.finishGestures(); // a drag still in progress belongs to the old network and its history
     this.wins.closeAll();
     this.canvas.resetTools();
     this.sim.playing = false;
@@ -572,20 +573,48 @@ class App {
         <div class="form-actions"><button class="secondary danger" id="del-link">Remove cable</button></div>`;
       body.querySelector('#del-link').onclick = () => this.removeLink(l);
     } else {
-      const n = this.net.devices.size;
-      body.innerHTML = `
-        <h3>This network</h3>
-        <p class="note" style="margin-top:0">${n ? `${n} device${n > 1 ? 's' : ''}, ${this.net.links.size} cable${this.net.links.size === 1 ? '' : 's'}.` : 'Empty. Drag a device from the left, or open a lab.'} Select a device to see its addresses; double-click to configure it.</p>
-        <h3>Link lights</h3>
-        <dl class="kv"><dt><span class="legend"><i style="background:var(--up)"></i></span></dt><dd style="font-family:var(--ui)">Up and forwarding</dd>
-        <dt><span class="legend"><i style="background:var(--wait)"></i></span></dt><dd style="font-family:var(--ui)">Blocked by spanning tree</dd>
-        <dt><span class="legend"><i style="background:var(--down)"></i></span></dt><dd style="font-family:var(--ui)">Down or shut down</dd>
-        <dt><span class="legend"><i style="background:var(--down);box-shadow:0 0 0 2px var(--ink)"></i></span></dt><dd style="font-family:var(--ui)">Err-disabled by port security</dd></dl>
-        ${this.pduLog.length ? `<h3>Quick pings</h3><table class="grid"><thead><tr><th>From</th><th>To</th><th>Result</th></tr></thead><tbody>${this.pduLog.map((p) => `<tr><td>${esc(p.src)}</td><td>${esc(p.dst)}</td><td class="${p.status === 'Successful' ? 'status-good' : p.status.startsWith('Failed') ? 'status-bad' : ''}">${esc(p.status)}</td></tr>`).join('')}</tbody></table>` : ''}
-        <h3>Keyboard</h3>
-        <dl class="kv"><dt>C</dt><dd style="font-family:var(--ui)">Cable tool</dd><dt>P</dt><dd style="font-family:var(--ui)">Quick ping tool</dd><dt>Del</dt><dd style="font-family:var(--ui)">Delete selection</dd><dt>Ctrl+Z</dt><dd style="font-family:var(--ui)">Undo</dd><dt>Ctrl+Shift+Z</dt><dd style="font-family:var(--ui)">Redo</dd><dt>Esc</dt><dd style="font-family:var(--ui)">Back to select</dd><dt>→ / Space</dt><dd style="font-family:var(--ui)">Step / play (simulation)</dd></dl>`;
+      body.append(...this.overview());
     }
     side.appendChild(body);
+  }
+
+  /** The Details tab with nothing selected. Built with DOM calls, so device names can never be read as markup. */
+  overview() {
+    const n = this.net.devices.size;
+    const cables = this.net.links.size;
+    const counts = n ? `${n} device${n > 1 ? 's' : ''}, ${cables} cable${cables === 1 ? '' : 's'}.` : 'Empty. Drag a device from the left, or open a lab.';
+    const light = (style, text) => [el('dt', {}, [el('span', { className: 'legend' }, [el('i', { style })])]), text];
+    const list = (rows) => el('dl', { className: 'kv' }, rows.flatMap(([term, text]) => [
+      typeof term === 'string' ? el('dt', {}, term) : term, el('dd', { style: 'font-family:var(--ui)' }, text),
+    ]));
+    const pingRow = (p) => el('tr', {}, [
+      el('td', {}, p.src), el('td', {}, p.dst),
+      el('td', { className: p.status === 'Successful' ? 'status-good' : p.status.startsWith('Failed') ? 'status-bad' : '' }, p.status),
+    ]);
+    const pings = this.pduLog.length ? [
+      el('h3', {}, 'Quick pings'),
+      el('table', { className: 'grid' }, [
+        el('thead', {}, [el('tr', {}, ['From', 'To', 'Result'].map((t) => el('th', {}, t)))]),
+        el('tbody', {}, this.pduLog.map(pingRow)),
+      ]),
+    ] : [];
+    return [
+      el('h3', {}, 'This network'),
+      el('p', { className: 'note', style: 'margin-top:0' }, `${counts} Select a device to see its addresses; double-click to configure it.`),
+      el('h3', {}, 'Link lights'),
+      list([
+        light('background:var(--up)', 'Up and forwarding'),
+        light('background:var(--wait)', 'Blocked by spanning tree'),
+        light('background:var(--down)', 'Down or shut down'),
+        light('background:var(--down);box-shadow:0 0 0 2px var(--ink)', 'Err-disabled by port security'),
+      ]),
+      ...pings,
+      el('h3', {}, 'Keyboard'),
+      list([
+        ['C', 'Cable tool'], ['P', 'Quick ping tool'], ['Del', 'Delete selection'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
+        ['Esc', 'Back to select'], ['→ / Space', 'Step / play (simulation)'],
+      ]),
+    ];
   }
 
   renderEvents(side, atBottom, keepScroll) {
