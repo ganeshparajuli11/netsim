@@ -174,7 +174,7 @@ export class Canvas {
     svg.addEventListener('pointerdown', (e) => this.onDown(e));
     svg.addEventListener('pointermove', (e) => this.onMove(e));
     svg.addEventListener('pointerup', (e) => this.onUp(e));
-    svg.addEventListener('pointercancel', () => { this.drag = null; svg.classList.remove('panning'); });
+    svg.addEventListener('pointercancel', () => this.endDrag());
     svg.addEventListener('keydown', (e) => {
       const d = this.devAt(e.target);
       if (d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.app.openDevice(d); }
@@ -222,7 +222,7 @@ export class Canvas {
     if (d) {
       this.app.select(d.id);
       this.selectedLink = null;
-      this.drag = { kind: 'dev', d, ox: w.x - d.x, oy: w.y - d.y, moved: false, sx: e.clientX, sy: e.clientY };
+      this.drag = { kind: 'dev', d, ox: w.x - d.x, oy: w.y - d.y, from: { x: d.x, y: d.y }, moved: false, sx: e.clientX, sy: e.clientY };
       this.svg.setPointerCapture(e.pointerId);
       return;
     }
@@ -265,11 +265,20 @@ export class Canvas {
     }
   }
 
-  onUp() {
+  /** Ends a pan or a device drag. A device that moved becomes one undo step. Returns the drag, if any. */
+  endDrag() {
     const dr = this.drag;
     this.drag = null;
     this.svg.classList.remove('panning');
-    if (dr?.kind === 'dev' && dr.moved) this.app.changed();
+    if (dr?.kind === 'dev' && dr.moved) {
+      this.app.history.recordMove(dr.d, dr.from);
+      this.app.changed();
+    }
+    return dr;
+  }
+
+  onUp() {
+    const dr = this.endDrag();
     if (dr?.kind === 'dev' && !dr.moved) {
       const now = performance.now();
       if (this.lastClick && this.lastClick.d === dr.d && now - this.lastClick.t < 450) {

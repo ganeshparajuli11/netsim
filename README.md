@@ -17,6 +17,7 @@ There's no install, no account and no server. Open `index.html` through any stat
 | Router/switch CLI | User/privileged/config modes, unique-prefix abbreviations (`sh ip int br`), `?` help, Tab completion, history, `do`, `interface range`, `show running-config`, `show ip route`, `show vlan brief`, `show interfaces trunk`, `show spanning-tree`, `show mac address-table`, `show cdp neighbors`, `show ip dhcp binding`, `show access-lists`, `show ip nat translations`, `show ip nat statistics`, `show ip protocols`, `show ip ospf neighbor`, `show ip ospf database`, `show ip ospf interface brief`, `show interfaces` with packet and drop counters, `clear counters`, `show users`, `copy run start`, `reload`, `ping` (with `repeat`, `size`, `source`, `timeout` and `df-bit`, or the extended ping questions), `traceroute` and more |
 | PC command prompt | `ipconfig [/all /release /renew]`, `ping [-n -l -f -i -w]`, `tracert`, `telnet <host> [port]` (a remote router or switch CLI in the same window), `arp -a/-d`, `nslookup`, `route print` |
 | Learning | Simulation mode with step/play, protocol filters, animated envelopes, a per-hop packet inspector (Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, RIP, OSPF, HTTP, Telnet), and thirteen guided labs with automatic checks |
+| Workspace | Drag devices in, move them, cable their ports, delete them; undo and redo for all of these (Ctrl+Z / Ctrl+Shift+Z) |
 | Files | Autosave in the browser, plus save/open topologies as `.onsim.json` |
 
 ### Guided labs
@@ -63,6 +64,7 @@ src/engine/   network.js   discrete-event clock, cables, frame delivery, event r
               ospf.js      OSPF hellos, DR/BDR election, LSA flooding, SPF routes
               dhcp.js      DHCP server and client state machines
               factory.js   device catalogue, save/load
+              history.js   undo and redo for workspace edits
 src/cli/      parser.js    IOS-style grammar: prefixes, ambiguity, '?' help, Tab
               ios.js       router/switch commands and show output
               hostcmd.js   PC command prompt
