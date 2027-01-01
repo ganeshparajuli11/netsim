@@ -6,7 +6,6 @@ Each item should fit in one focused pull request. Split anything bigger before s
 
 ## Backlog
 
-- [ ] Undo and redo for workspace edits (add/move/delete device, add/remove cable), Ctrl+Z / Ctrl+Shift+Z
 - [ ] Text notes on the workspace: add, edit, move and delete sticky notes saved with the topology
 - [ ] Multi-select (shift-click and drag box) to move or delete several devices at once
 - [ ] Copy and paste devices with their configuration
@@ -43,3 +42,4 @@ Each item should fit in one focused pull request. Split anything bigger before s
 - [x] Interface counters: packets in/out and drops per interface, shown in `show interfaces` and the Ports tab, `clear counters`
 - [x] Extended `ping` dialogue on routers (repeat, size, source, timeout) and `ping` with `-l` size on PCs
 - [x] Telnet from a PC to a router or switch: `line vty 0 4`, `password`, `login`, then a remote CLI in the PC command prompt
+- [x] Undo and redo for workspace edits (add/move/delete device, add/remove cable), Ctrl+Z / Ctrl+Shift+Z

@@ -2,6 +2,15 @@
 
 Newest first. One entry per merged pull request.
 
+## 0.12.0 (2027-01-01)
+
+- Undo and redo for workspace edits: adding, moving and deleting devices, and adding and removing cables. Use the new Undo and Redo buttons in the tool panel, Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac), or Ctrl+Y to redo. The buttons' tooltips name the step, for example "Undo: delete Router0".
+- Undoing a delete brings the device back with its configuration and its cables. Undoing an add and then redoing it keeps anything you configured in between.
+- The last 100 edits are kept. A new network, an opened file or a lab starts with an empty history, and the history is not saved.
+- Configuration changes (CLI commands, IP settings, names, power) are not undo steps. In a CLI, Ctrl+Z still leaves configuration mode, and in a text field it still undoes typing.
+- Deleting a device while it is the first end of a half-made cable or ping now cancels that cable or ping.
+- Saved files are unchanged.
+
 ## 0.11.0 (2026-11-01)
 
 - Telnet. Type `telnet <address>` in a PC command prompt to get the command line of a router or switch in the same window. The prompt changes to the remote device's prompt, `?` help and Ctrl+Z work there, Ctrl+C stops a remote ping, and `exit` or `logout` closes the session ("[Connection to … closed by foreign host]"). `telnet <address> <port>` tries another port.

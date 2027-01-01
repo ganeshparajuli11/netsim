@@ -1,15 +1,16 @@
 // Application shell: wires the engine, canvas, windows, simulation panel and labs together.
 
 import { Network, protocolOf } from '../engine/network.js';
-import { createDevice, serializeNetwork, loadNetwork, DEVICE_TYPES } from '../engine/factory.js';
+import { serializeNetwork, loadNetwork, DEVICE_TYPES } from '../engine/factory.js';
 import { Device } from '../engine/device.js';
+import { History } from '../engine/history.js';
 import { IosCli } from '../cli/ios.js';
 import { HostCmd } from '../cli/hostcmd.js';
 import { formatMac, maskToPrefix } from '../engine/util.js';
 import { describeLsa } from '../engine/ospf.js';
 import { ipLength } from '../engine/l3.js';
 import { Canvas, shortPort, firstIp } from './canvas.js';
-import { WindowManager } from './devicewin.js';
+import { WindowManager, el } from './devicewin.js';
 import { iconSvg, PROTO_COLORS } from './icons.js';
 import { LABS } from './labs.js';
 
@@ -47,6 +48,8 @@ class App {
   attach(net) {
     this.unsubs?.forEach((u) => u());
     this.net = net;
+    this.history = new History(net, { onChange: () => this.renderHistory() });
+    this.renderHistory();
     this.clis.clear();
     const rerender = () => { this.canvas.requestRender(); this.scheduleSide(); };
     this.unsubs = [
@@ -95,6 +98,7 @@ class App {
   }
 
   newNetwork(net = new Network(), lab = null) {
+    this.finishGestures(); // a drag still in progress belongs to the old network and its history
     this.wins.closeAll();
     this.canvas.resetTools();
     this.sim.playing = false;
@@ -173,7 +177,7 @@ class App {
   }
 
   addDevice(type, x, y) {
-    const d = createDevice(this.net, type, { x, y });
+    const d = this.history.addDevice(type, { x, y });
     this.select(d.id);
     this.changed();
     if (this.net.devices.size === 1) this.toast('Double-click a device to configure it');
@@ -206,6 +210,14 @@ class App {
 
   onKey(e) {
     if (e.target.closest('input, textarea, select, .term')) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        if (!document.querySelector('.modal-back')) this.undoRedo(k === 'y' || e.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+    }
     if (e.key === 'Escape') { this.setTool('select'); this.closeMenus(); document.querySelector('.modal-back')?.remove(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected) { const d = this.net.devices.get(this.selected); if (d) this.removeDevice(d); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && this.selectedLinkId) { const l = this.net.links.get(this.selectedLinkId); if (l) this.removeLink(l); }
@@ -239,6 +251,8 @@ class App {
       this.showOpen();
     } else if (a === 'labs') {
       this.showLabs();
+    } else if (a === 'undo' || a === 'redo') {
+      this.undoRedo(a);
     }
   }
 
@@ -287,22 +301,60 @@ class App {
   }
 
   removeDevice(d) {
-    this.wins.close(d.id);
-    this.net.removeDevice(d.id);
-    this.clis.delete(d.id);
-    if (this.selected === d.id) this.selected = null;
+    this.finishGestures();
+    this.history.removeDevice(d);
+    this.forgetDevice(d);
     this.changed();
   }
 
+  /** Closes everything that shows a device which has left the network. */
+  forgetDevice(d) {
+    this.wins.close(d.id);
+    this.clis.delete(d.id);
+    if (this.selected === d.id) this.selected = null;
+  }
+
+  /** Ends a drag, a half-made cable or ping and any open menu, so none of them outlives its device. */
+  finishGestures() {
+    this.canvas.endDrag();
+    this.closeMenus();
+    if (this.canvas.cableStart || this.canvas.pduStart) this.setTool(this.tool);
+  }
+
+  undoRedo(which) {
+    this.finishGestures();
+    const step = this.history[which]();
+    if (!step) { this.toast(`Nothing to ${which}`); return; }
+    const d = step.device;
+    const present = d && this.net.devices.has(d.id);
+    if (d && !present) this.forgetDevice(d);
+    this.select(present ? d.id : null);
+    this.changed();
+    this.redrawPdus();
+    this.toast(`${which === 'undo' ? 'Undid' : 'Redid'}: ${step.label}`);
+  }
+
+  /** Keeps the Undo and Redo buttons in step with the history. */
+  renderHistory() {
+    for (const [which, label, keys] of [['undo', this.history.undoLabel, 'Ctrl+Z'], ['redo', this.history.redoLabel, 'Ctrl+Shift+Z']]) {
+      const b = document.querySelector(`[data-action="${which}"]`);
+      const name = which === 'undo' ? 'Undo' : 'Redo';
+      // aria-disabled rather than disabled, so the button keeps keyboard focus after the last step
+      b.setAttribute('aria-disabled', String(!label));
+      b.setAttribute('aria-label', label ? `${name}: ${label}` : name);
+      b.title = label ? `${name}: ${label} (${keys})` : `Nothing to ${which} (${keys})`;
+    }
+  }
+
   removeLink(l) {
-    this.net.disconnect(l.id);
+    this.history.removeLink(l);
     this.selectedLinkId = null;
     this.changed();
   }
 
   connect(a, b) {
     try {
-      this.net.connect(a, b);
+      this.history.connect(a, b);
       this.changed();
       if (a.device.type === 'router' || b.device.type === 'router') {
         const r = a.device.type === 'router' ? a : b;
@@ -521,20 +573,48 @@ class App {
         <div class="form-actions"><button class="secondary danger" id="del-link">Remove cable</button></div>`;
       body.querySelector('#del-link').onclick = () => this.removeLink(l);
     } else {
-      const n = this.net.devices.size;
-      body.innerHTML = `
-        <h3>This network</h3>
-        <p class="note" style="margin-top:0">${n ? `${n} device${n > 1 ? 's' : ''}, ${this.net.links.size} cable${this.net.links.size === 1 ? '' : 's'}.` : 'Empty. Drag a device from the left, or open a lab.'} Select a device to see its addresses; double-click to configure it.</p>
-        <h3>Link lights</h3>
-        <dl class="kv"><dt><span class="legend"><i style="background:var(--up)"></i></span></dt><dd style="font-family:var(--ui)">Up and forwarding</dd>
-        <dt><span class="legend"><i style="background:var(--wait)"></i></span></dt><dd style="font-family:var(--ui)">Blocked by spanning tree</dd>
-        <dt><span class="legend"><i style="background:var(--down)"></i></span></dt><dd style="font-family:var(--ui)">Down or shut down</dd>
-        <dt><span class="legend"><i style="background:var(--down);box-shadow:0 0 0 2px var(--ink)"></i></span></dt><dd style="font-family:var(--ui)">Err-disabled by port security</dd></dl>
-        ${this.pduLog.length ? `<h3>Quick pings</h3><table class="grid"><thead><tr><th>From</th><th>To</th><th>Result</th></tr></thead><tbody>${this.pduLog.map((p) => `<tr><td>${esc(p.src)}</td><td>${esc(p.dst)}</td><td class="${p.status === 'Successful' ? 'status-good' : p.status.startsWith('Failed') ? 'status-bad' : ''}">${esc(p.status)}</td></tr>`).join('')}</tbody></table>` : ''}
-        <h3>Keyboard</h3>
-        <dl class="kv"><dt>C</dt><dd style="font-family:var(--ui)">Cable tool</dd><dt>P</dt><dd style="font-family:var(--ui)">Quick ping tool</dd><dt>Del</dt><dd style="font-family:var(--ui)">Delete selection</dd><dt>Esc</dt><dd style="font-family:var(--ui)">Back to select</dd><dt>→ / Space</dt><dd style="font-family:var(--ui)">Step / play (simulation)</dd></dl>`;
+      body.append(...this.overview());
     }
     side.appendChild(body);
+  }
+
+  /** The Details tab with nothing selected. Built with DOM calls, so device names can never be read as markup. */
+  overview() {
+    const n = this.net.devices.size;
+    const cables = this.net.links.size;
+    const counts = n ? `${n} device${n > 1 ? 's' : ''}, ${cables} cable${cables === 1 ? '' : 's'}.` : 'Empty. Drag a device from the left, or open a lab.';
+    const light = (style, text) => [el('dt', {}, [el('span', { className: 'legend' }, [el('i', { style })])]), text];
+    const list = (rows) => el('dl', { className: 'kv' }, rows.flatMap(([term, text]) => [
+      typeof term === 'string' ? el('dt', {}, term) : term, el('dd', { style: 'font-family:var(--ui)' }, text),
+    ]));
+    const pingRow = (p) => el('tr', {}, [
+      el('td', {}, p.src), el('td', {}, p.dst),
+      el('td', { className: p.status === 'Successful' ? 'status-good' : p.status.startsWith('Failed') ? 'status-bad' : '' }, p.status),
+    ]);
+    const pings = this.pduLog.length ? [
+      el('h3', {}, 'Quick pings'),
+      el('table', { className: 'grid' }, [
+        el('thead', {}, [el('tr', {}, ['From', 'To', 'Result'].map((t) => el('th', {}, t)))]),
+        el('tbody', {}, this.pduLog.map(pingRow)),
+      ]),
+    ] : [];
+    return [
+      el('h3', {}, 'This network'),
+      el('p', { className: 'note', style: 'margin-top:0' }, `${counts} Select a device to see its addresses; double-click to configure it.`),
+      el('h3', {}, 'Link lights'),
+      list([
+        light('background:var(--up)', 'Up and forwarding'),
+        light('background:var(--wait)', 'Blocked by spanning tree'),
+        light('background:var(--down)', 'Down or shut down'),
+        light('background:var(--down);box-shadow:0 0 0 2px var(--ink)', 'Err-disabled by port security'),
+      ]),
+      ...pings,
+      el('h3', {}, 'Keyboard'),
+      list([
+        ['C', 'Cable tool'], ['P', 'Quick ping tool'], ['Del', 'Delete selection'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
+        ['Esc', 'Back to select'], ['→ / Space', 'Step / play (simulation)'],
+      ]),
+    ];
   }
 
   renderEvents(side, atBottom, keepScroll) {
